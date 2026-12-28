@@ -1,0 +1,28 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F4F7FB" />
+    <SolidColorBrush x:Key="SurfaceBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="SurfaceAltBrush" Color="#EDF3FC" />
+    <SolidColorBrush x:Key="HeaderStartBrush" Color="#1E5BB8" />
+    <SolidColorBrush x:Key="HeaderEndBrush" Color="#2C74DB" />
+    <LinearGradientBrush x:Key="HeaderGradientBrush" StartPoint="0,0" EndPoint="1,0">
+        <GradientStop Color="#1B4F9C" Offset="0" />
+        <GradientStop Color="#2B6FD6" Offset="1" />
+    </LinearGradientBrush>
+    <SolidColorBrush x:Key="AccentBrush" Color="#2563EB" />
+    <SolidColorBrush x:Key="AccentHoverBrush" Color="#1D4ED8" />
+    <SolidColorBrush x:Key="BorderBrush" Color="#D4DFEE" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="#182230" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="#56667A" />
+    <SolidColorBrush x:Key="IncomingBubbleBrush" Color="#EEF3FA" />
+    <SolidColorBrush x:Key="OutgoingBubbleBrush" Color="#2563EB" />
+    <SolidColorBrush x:Key="OutgoingTextBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="SystemBubbleBrush" Color="#E6EFFB" />
+    <SolidColorBrush x:Key="InputBackgroundBrush" Color="#FFFFFF" />
+    <SolidColorBrush x:Key="LinkBrush" Color="#1D4ED8" />
+    <SolidColorBrush x:Key="OutgoingLinkBrush" Color="#DBEAFE" />
+    <SolidColorBrush x:Key="DangerBrush" Color="#DC2626" />
+    <SolidColorBrush x:Key="SuccessBrush" Color="#16A34A" />
+    <SolidColorBrush x:Key="BadgeBackgroundBrush" Color="#E0ECFF" />
+    <SolidColorBrush x:Key="BadgeForegroundBrush" Color="#1E40AF" />
+</ResourceDictionary>
