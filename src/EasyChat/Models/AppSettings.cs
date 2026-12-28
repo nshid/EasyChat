@@ -13,13 +13,14 @@ public sealed class AppSettings
     public int Port { get; set; } = 10000;
     public string LastSelectedPeer { get; set; } = string.Empty;
     public bool UseEncryption { get; set; } = true;
-    public string EncryptionPassphrase { get; set; } = string.Empty;
     public bool UseCompression { get; set; } = true;
     public string DownloadFolder { get; set; } = GetDefaultDownloadFolder();
     public bool AutoAcceptFiles { get; set; } = false;
     public bool MuteNotifications { get; set; } = false;
     public bool ShowDesktopNotifications { get; set; } = true;
     public bool EnableMessageRelay { get; set; } = true;
+    public bool EnableInternetAccess { get; set; } = true;
+    public string PublicHostOverride { get; set; } = string.Empty;
     public bool DarkMode { get; set; } = false;
 
     public static string GetDefaultDownloadFolder()
@@ -41,13 +42,14 @@ public sealed class AppSettings
         Port = Port,
         LastSelectedPeer = LastSelectedPeer,
         UseEncryption = UseEncryption,
-        EncryptionPassphrase = EncryptionPassphrase,
         UseCompression = UseCompression,
         DownloadFolder = DownloadFolder,
         AutoAcceptFiles = AutoAcceptFiles,
         MuteNotifications = MuteNotifications,
         ShowDesktopNotifications = ShowDesktopNotifications,
         EnableMessageRelay = EnableMessageRelay,
+        EnableInternetAccess = EnableInternetAccess,
+        PublicHostOverride = PublicHostOverride,
         DarkMode = DarkMode
     };
 
@@ -74,7 +76,7 @@ public sealed class AppSettings
         }
 
         LastSelectedPeer = LastSelectedPeer?.Trim() ?? string.Empty;
-        EncryptionPassphrase = EncryptionPassphrase ?? string.Empty;
+        PublicHostOverride = PublicHostOverride?.Trim() ?? string.Empty;
 
         if (string.IsNullOrWhiteSpace(DownloadFolder))
         {

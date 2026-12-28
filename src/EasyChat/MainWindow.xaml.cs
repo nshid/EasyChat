@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private readonly SoundNotificationService _soundService;
     private readonly ChatNetworkService _networkService;
     private readonly LanDiscoveryService _discoveryService;
+    private readonly UpnpPortMapper _upnpMapper = new();
 
     private readonly ObservableCollection<ChatMessage> _allChatMessages = [];
     private readonly ObservableCollection<ChatMessage> _visibleChatMessages = [];
@@ -36,6 +37,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _remoteTypingClearTimer;
 
     private AppSettings _settings;
+    private UpnpMappingResult? _lastUpnpResult;
     private bool _isSendingFile;
     private bool _localTypingActive;
     private bool _suppressThemeCheckboxEvents;
@@ -248,12 +250,77 @@ public partial class MainWindow : Window
             UpdateHeaderBadges();
             UpdateConnectionBanner();
             UpdateNetworkStatusIndicator();
+            _ = RefreshInternetMappingAsync();
         }
         catch (Exception ex)
         {
             UpdateNetworkStatusIndicator();
             AppendLog(LogLevel.Error, $"Failed to start networking: {ex.Message}");
             AddSystemChatMessage($"Unable to start TCP listener: {ex.Message}");
+        }
+    }
+
+    private async Task RefreshInternetMappingAsync()
+    {
+        if (!_settings.EnableInternetAccess)
+        {
+            await _upnpMapper.RemoveMappingAsync();
+            _lastUpnpResult = null;
+            await Dispatcher.InvokeAsync(UpdateInternetUi);
+            return;
+        }
+
+        // If the user explicitly configured a public DDNS/hostname, honor it immediately without blocking on external IP lookup.
+        if (!string.IsNullOrWhiteSpace(_settings.PublicHostOverride))
+        {
+            await Dispatcher.InvokeAsync(UpdateInternetUi);
+        }
+
+        var result = await _upnpMapper.TryMapPortAsync(_networkService.BoundPort, _networkService.BoundPort);
+        _lastUpnpResult = result;
+        AppendLog(result.PortMapped ? LogLevel.Info : LogLevel.Warning, result.StatusMessage);
+        await Dispatcher.InvokeAsync(UpdateInternetUi);
+    }
+
+    private string? GetEffectivePublicHost()
+    {
+        if (!string.IsNullOrWhiteSpace(_settings.PublicHostOverride))
+        {
+            return _settings.PublicHostOverride.Trim();
+        }
+
+        return _lastUpnpResult?.ExternalIpAddress;
+    }
+
+    private void UpdateInternetUi()
+    {
+        var publicHost = GetEffectivePublicHost();
+        if (_settings.EnableInternetAccess)
+        {
+            InternetBadge.Visibility = Visibility.Visible;
+            InternetBadgeText.Text = _lastUpnpResult?.PortMapped == true || !string.IsNullOrWhiteSpace(_settings.PublicHostOverride)
+                ? "LAN + Internet"
+                : "Internet Ready";
+        }
+        else
+        {
+            InternetBadge.Visibility = Visibility.Collapsed;
+        }
+
+        var lanIp = UpnpPortMapper.GetPrimaryLocalIpv4Address() ?? "127.0.0.1";
+        if (!string.IsNullOrWhiteSpace(publicHost))
+        {
+            var invite = InviteLinkParser.CreateInviteLink(publicHost, _networkService.BoundPort, _settings.Workgroup);
+            MyInviteStatusText.Text = $"Internet invite: {invite}";
+            CopyInternetInviteButton.IsEnabled = true;
+        }
+        else
+        {
+            var lanInvite = InviteLinkParser.CreateInviteLink(lanIp, _networkService.BoundPort, _settings.Workgroup);
+            MyInviteStatusText.Text = _settings.EnableInternetAccess
+                ? $"LAN invite: {lanInvite} (set Public Hostname or enable router UPnP for inbound Internet)"
+                : $"LAN invite: {lanInvite}";
+            CopyInternetInviteButton.IsEnabled = false;
         }
     }
 
@@ -285,9 +352,10 @@ public partial class MainWindow : Window
             PortTextBox.Text = _settings.Port.ToString();
             DownloadFolderTextBox.Text = _settings.DownloadFolder;
             UseEncryptionCheckBox.IsChecked = _settings.UseEncryption;
-            PassphraseBox.Password = _settings.EncryptionPassphrase;
             UseCompressionCheckBox.IsChecked = _settings.UseCompression;
             EnableRelayCheckBox.IsChecked = _settings.EnableMessageRelay;
+            EnableInternetCheckBox.IsChecked = _settings.EnableInternetAccess;
+            PublicHostTextBox.Text = _settings.PublicHostOverride;
             AutoAcceptFilesCheckBox.IsChecked = _settings.AutoAcceptFiles;
             DesktopNotificationsCheckBox.IsChecked = _settings.ShowDesktopNotifications;
             DarkModeCheckBox.IsChecked = _settings.DarkMode;
@@ -320,6 +388,7 @@ public partial class MainWindow : Window
     {
         WorkgroupBadgeText.Text = _settings.Workgroup;
         EncryptionBadge.Visibility = _settings.UseEncryption ? Visibility.Visible : Visibility.Collapsed;
+        UpdateInternetUi();
     }
 
     private void UpdateDownloadsTabHeader()
@@ -718,6 +787,13 @@ public partial class MainWindow : Window
         _discoveryService.Dispose();
         _networkService.Dispose();
         _soundService.Dispose();
+        try
+        {
+            _upnpMapper.RemoveMappingAsync().GetAwaiter().GetResult();
+        }
+        catch
+        {
+        }
     }
 
     #endregion
@@ -762,22 +838,46 @@ public partial class MainWindow : Window
 
     private async void QuickConnect_Click(object sender, RoutedEventArgs e)
     {
-        var host = QuickHostTextBox.Text.Trim();
-        if (string.IsNullOrWhiteSpace(host))
+        var rawInput = QuickHostTextBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(rawInput))
         {
-            MessageBox.Show(this, "Enter a remote IP address or hostname.", "Direct Connect", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(this, "Enter a LAN IP, Internet hostname/IP, or easychat:// invite link.", "Connect to Peer", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
-        if (!int.TryParse(QuickPortTextBox.Text.Trim(), out var port) || port is < 1 or > 65535)
+        var fallbackPort = int.TryParse(QuickPortTextBox.Text.Trim(), out var p) && p is >= 1 and <= 65535
+            ? p
+            : _settings.Port;
+
+        if (!InviteLinkParser.TryParse(rawInput, fallbackPort, out var parsed) || parsed is null)
         {
-            MessageBox.Show(this, "Enter a valid port number (1 - 65535).", "Direct Connect", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(this, "Could not parse address. Use a hostname, IP address, host:port, or easychat://host:port?group=ROOM invite link.", "Invalid Address", MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(parsed.Workgroup) &&
+            !string.Equals(parsed.Workgroup, _settings.Workgroup, StringComparison.OrdinalIgnoreCase))
+        {
+            var switchGroup = MessageBox.Show(
+                this,
+                $"This invite link specifies Workgroup '{parsed.Workgroup}' (your current Workgroup is '{_settings.Workgroup}'). Switch to '{parsed.Workgroup}' so encryption keys match?",
+                "Switch Workgroup",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+
+            if (switchGroup == MessageBoxResult.Yes)
+            {
+                _settings.Workgroup = parsed.Workgroup;
+                _settings.Normalize();
+                _networkService.UpdateSettings(_settings);
+                _discoveryService.Start(_settings.DisplayName, _settings.Workgroup, _networkService.BoundPort);
+                PopulateSettingsUi();
+            }
         }
 
         try
         {
-            var peer = await _networkService.ConnectToPeerAsync(host, port);
+            var peer = await _networkService.ConnectToPeerAsync(parsed.Host, parsed.Port);
             peer.IsManual = true;
             UpsertPeer(peer, selectIfNone: false);
             PeerComboBox.SelectedItem = FindPeer(peer.PeerId, peer.Endpoint);
@@ -786,9 +886,33 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"Could not connect to {host}:{port}.\n\n{ex.Message}", "Connection Failed", MessageBoxButton.OK, MessageBoxImage.Error);
-            AppendLog(LogLevel.Error, $"Direct connect to {host}:{port} failed: {ex.Message}");
+            MessageBox.Show(this, $"Could not connect to {parsed.Host}:{parsed.Port}.\n\n{ex.Message}", "Connection Failed", MessageBoxButton.OK, MessageBoxImage.Error);
+            AppendLog(LogLevel.Error, $"Connect to {parsed.Host}:{parsed.Port} failed: {ex.Message}");
         }
+    }
+
+    private void CopyLanInvite_Click(object sender, RoutedEventArgs e)
+    {
+        var lanIp = UpnpPortMapper.GetPrimaryLocalIpv4Address() ?? "127.0.0.1";
+        var invite = InviteLinkParser.CreateInviteLink(lanIp, _networkService.BoundPort, _settings.Workgroup);
+        Clipboard.SetText(invite);
+        MyInviteStatusText.Text = $"Copied LAN invite: {invite}";
+        AppendLog(LogLevel.Info, $"Copied LAN invite link: {invite}");
+    }
+
+    private void CopyInternetInvite_Click(object sender, RoutedEventArgs e)
+    {
+        var publicHost = GetEffectivePublicHost();
+        if (string.IsNullOrWhiteSpace(publicHost))
+        {
+            MessageBox.Show(this, "No public IP or hostname is available yet. Enable Internet Access in Settings or enter a Public Hostname / DDNS.", "Internet Invite", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var invite = InviteLinkParser.CreateInviteLink(publicHost, _networkService.BoundPort, _settings.Workgroup);
+        Clipboard.SetText(invite);
+        MyInviteStatusText.Text = $"Copied Internet invite: {invite}";
+        AppendLog(LogLevel.Info, "Copied Internet invite link to clipboard.");
     }
 
     private async void ConnectDisconnect_Click(object sender, RoutedEventArgs e)
@@ -1177,9 +1301,10 @@ public partial class MainWindow : Window
         _settings.Port = parsedPort;
         _settings.DownloadFolder = DownloadFolderTextBox.Text.Trim();
         _settings.UseEncryption = UseEncryptionCheckBox.IsChecked == true;
-        _settings.EncryptionPassphrase = PassphraseBox.Password;
         _settings.UseCompression = UseCompressionCheckBox.IsChecked == true;
         _settings.EnableMessageRelay = EnableRelayCheckBox.IsChecked == true;
+        _settings.EnableInternetAccess = EnableInternetCheckBox.IsChecked == true;
+        _settings.PublicHostOverride = PublicHostTextBox.Text.Trim();
         _settings.AutoAcceptFiles = AutoAcceptFilesCheckBox.IsChecked == true;
         _settings.ShowDesktopNotifications = DesktopNotificationsCheckBox.IsChecked == true;
         _settings.DarkMode = DarkModeCheckBox.IsChecked == true;
@@ -1231,6 +1356,7 @@ public partial class MainWindow : Window
 
         SettingsSavedNotice.Text = "Settings saved successfully!";
         AppendLog(LogLevel.Info, "Settings saved and applied.");
+        _ = RefreshInternetMappingAsync();
     }
 
     #endregion

@@ -20,8 +20,9 @@ public sealed class StoresTests : IDisposable
             MasterIp = "192.168.1.50",
             Port = 12345,
             UseEncryption = true,
-            EncryptionPassphrase = "team-secret",
             UseCompression = false,
+            EnableInternetAccess = true,
+            PublicHostOverride = "chat.example.com",
             DownloadFolder = Path.Combine(_tempDir, "Downloads"),
             DarkMode = true
         };
@@ -34,8 +35,9 @@ public sealed class StoresTests : IDisposable
         Assert.Equal("192.168.1.50", reloaded.MasterIp);
         Assert.Equal(12345, reloaded.Port);
         Assert.True(reloaded.UseEncryption);
-        Assert.Equal("team-secret", reloaded.EncryptionPassphrase);
         Assert.False(reloaded.UseCompression);
+        Assert.True(reloaded.EnableInternetAccess);
+        Assert.Equal("chat.example.com", reloaded.PublicHostOverride);
         Assert.True(reloaded.DarkMode);
     }
 

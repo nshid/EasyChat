@@ -178,6 +178,7 @@ public sealed class ChatNetworkService : IAsyncDisposable, IDisposable
 
         var token = _serviceCts.Token;
         _acceptLoopTask = Task.Run(() => AcceptLoopAsync(token), token);
+        _ = Task.Run(() => KeepAliveLoopAsync(token), token);
     }
 
     public void StopListening()
@@ -517,23 +518,28 @@ public sealed class ChatNetworkService : IAsyncDisposable, IDisposable
                     IsConnected = true
                 };
 
-                var conn = new PeerConnection(client, peer, isInbound: true);
+                var conn = new PeerConnection(client, peer, isInbound: true, _settings.UseEncryption);
                 _connections[conn.EndpointKey] = conn;
                 LogMessage?.Invoke(LogLevel.Info, $"Accepted TCP connection from {conn.EndpointKey}.");
 
-                // Send our Hello handshake immediately.
+                // Start read loop first so inbound KeyExchange is processed promptly.
+                _ = Task.Run(() => ReadLoopAsync(conn, cancellationToken), cancellationToken);
+
+                // Initiate ECDH key exchange (if encryption enabled) followed by Hello handshake.
                 _ = Task.Run(async () =>
                 {
                     try
                     {
-                        await SendHelloAsync(conn, cancellationToken).ConfigureAwait(false);
+                        await InitiateHandshakeAsync(conn, cancellationToken).ConfigureAwait(false);
                     }
-                    catch
+                    catch (Exception ex)
                     {
+                        if (!cancellationToken.IsCancellationRequested)
+                        {
+                            LogMessage?.Invoke(LogLevel.Error, $"Handshake failed with {conn.EndpointKey}: {ex.Message}");
+                        }
                     }
                 }, cancellationToken);
-
-                _ = Task.Run(() => ReadLoopAsync(conn, cancellationToken), cancellationToken);
             }
             catch (OperationCanceledException)
             {
@@ -598,15 +604,15 @@ public sealed class ChatNetworkService : IAsyncDisposable, IDisposable
             IsConnected = true
         };
 
-        var conn = new PeerConnection(client, peer, isInbound: false);
+        var conn = new PeerConnection(client, peer, isInbound: false, _settings.UseEncryption);
         _connections[conn.EndpointKey] = conn;
         LogMessage?.Invoke(LogLevel.Info, $"Connected to peer {conn.EndpointKey}.");
 
-        await SendHelloAsync(conn, cancellationToken).ConfigureAwait(false);
-        PeerConnected?.Invoke(conn.Peer);
-
         var loopToken = _serviceCts?.Token ?? CancellationToken.None;
         _ = Task.Run(() => ReadLoopAsync(conn, loopToken), loopToken);
+
+        await InitiateHandshakeAsync(conn, cancellationToken).ConfigureAwait(false);
+        PeerConnected?.Invoke(conn.Peer);
         return conn;
     }
 
@@ -617,11 +623,10 @@ public sealed class ChatNetworkService : IAsyncDisposable, IDisposable
             var stream = conn.Client.GetStream();
             while (!cancellationToken.IsCancellationRequested && conn.Client.Connected)
             {
-                var key = GetCurrentKeyOrNull();
                 var packet = await PacketCodec.ReadFrameAsync(
                     stream,
-                    key,
-                    requireEncryption: _settings.UseEncryption,
+                    conn.SessionKey,
+                    requireEncryption: conn.UseEncryption,
                     cancellationToken).ConfigureAwait(false);
 
                 if (packet is null)
@@ -638,7 +643,8 @@ public sealed class ChatNetworkService : IAsyncDisposable, IDisposable
         }
         catch (CryptographicException ex)
         {
-            LogMessage?.Invoke(LogLevel.Error, $"Security error from {conn.EndpointKey}: {ex.Message} Ensure both peers have matching Encryption settings and passphrase.");
+            LogMessage?.Invoke(LogLevel.Error, $"Security error from {conn.EndpointKey}: {ex.Message}");
+            conn.FailHandshake(ex);
         }
         catch (IOException)
         {
@@ -661,6 +667,21 @@ public sealed class ChatNetworkService : IAsyncDisposable, IDisposable
     {
         switch (packet.Type)
         {
+            case PacketType.KeyExchange:
+            {
+                var kx = packet.DeserializeHeader<KeyExchangePayload>();
+                if (!conn.UseEncryption)
+                {
+                    throw new CryptographicException("Remote peer initiated encrypted ECDH handshake, but encryption is disabled locally.");
+                }
+
+                var remotePub = Convert.FromBase64String(kx.PublicKeySpkiBase64);
+                var remoteSalt = Convert.FromBase64String(kx.SaltBase64);
+                var fingerprint = conn.CompleteKeyExchange(remotePub, remoteSalt);
+                LogMessage?.Invoke(LogLevel.Info, $"Secured session with {conn.EndpointKey} using ECDH P-256 + AES-256-GCM (fingerprint: {fingerprint}).");
+                break;
+            }
+
             case PacketType.Hello:
             {
                 var hello = packet.DeserializeHeader<HelloPayload>();
@@ -754,6 +775,16 @@ public sealed class ChatNetworkService : IAsyncDisposable, IDisposable
                 CleanupConnection(conn, notify: true);
                 break;
             }
+
+            case PacketType.Ping:
+            {
+                var ping = packet.DeserializeHeader<PingPayload>();
+                await SendPacketAsync(conn, PacketType.Pong, ping, ReadOnlyMemory<byte>.Empty, cancellationToken).ConfigureAwait(false);
+                break;
+            }
+
+            case PacketType.Pong:
+                break;
         }
     }
 
@@ -928,6 +959,40 @@ public sealed class ChatNetworkService : IAsyncDisposable, IDisposable
         }
     }
 
+    private async Task InitiateHandshakeAsync(PeerConnection conn, CancellationToken cancellationToken)
+    {
+        if (conn.UseEncryption)
+        {
+            var kxPayload = new KeyExchangePayload(
+                Convert.ToBase64String(conn.LocalPublicKeySpki!),
+                Convert.ToBase64String(conn.LocalSalt!));
+
+            await conn.WriteLock.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                await PacketCodec.WriteFrameAsync(
+                    conn.Client.GetStream(),
+                    PacketType.KeyExchange,
+                    kxPayload,
+                    ReadOnlyMemory<byte>.Empty,
+                    compress: false,
+                    encrypt: false,
+                    key: null,
+                    cancellationToken).ConfigureAwait(false);
+            }
+            finally
+            {
+                conn.WriteLock.Release();
+            }
+
+            using var handshakeCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            handshakeCts.CancelAfter(TimeSpan.FromSeconds(10));
+            await conn.WaitForSessionKeyAsync(handshakeCts.Token).ConfigureAwait(false);
+        }
+
+        await SendHelloAsync(conn, cancellationToken).ConfigureAwait(false);
+    }
+
     private async Task SendHelloAsync(PeerConnection conn, CancellationToken cancellationToken)
     {
         var hello = new HelloPayload(LocalPeerId, _settings.DisplayName, Environment.MachineName, BoundPort, _settings.Workgroup);
@@ -953,7 +1018,12 @@ public sealed class ChatNetworkService : IAsyncDisposable, IDisposable
         ReadOnlyMemory<byte> binaryBody,
         CancellationToken cancellationToken)
     {
-        var key = GetCurrentKeyOrNull();
+        byte[]? sessionKey = null;
+        if (conn.UseEncryption)
+        {
+            sessionKey = await conn.WaitForSessionKeyAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         await conn.WriteLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -963,8 +1033,8 @@ public sealed class ChatNetworkService : IAsyncDisposable, IDisposable
                 header,
                 binaryBody,
                 _settings.UseCompression,
-                _settings.UseEncryption,
-                key,
+                conn.UseEncryption,
+                sessionKey,
                 cancellationToken).ConfigureAwait(false);
         }
         finally
@@ -972,11 +1042,6 @@ public sealed class ChatNetworkService : IAsyncDisposable, IDisposable
             conn.WriteLock.Release();
         }
     }
-
-    private byte[]? GetCurrentKeyOrNull()
-        => _settings.UseEncryption
-            ? CryptoCompressionPipeline.DeriveKey(_settings.Workgroup, _settings.EncryptionPassphrase)
-            : null;
 
     private void CleanupConnection(PeerConnection conn, bool notify)
     {
@@ -1014,11 +1079,52 @@ public sealed class ChatNetworkService : IAsyncDisposable, IDisposable
         }
     }
 
+    private async Task KeepAliveLoopAsync(CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(25), cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+
+            var ping = new PingPayload(DateTime.UtcNow.Ticks);
+            foreach (var conn in _connections.Values.ToArray())
+            {
+                if (!conn.Client.Connected)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    await SendPacketAsync(conn, PacketType.Ping, ping, ReadOnlyMemory<byte>.Empty, cancellationToken).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Stale connection will be cleaned up by its read loop.
+                }
+            }
+        }
+    }
+
     private static void ConfigureSocket(TcpClient client)
     {
         client.NoDelay = true;
         client.ReceiveBufferSize = 128 * 1024;
         client.SendBufferSize = 128 * 1024;
+        try
+        {
+            client.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+        }
+        catch
+        {
+            // Ignore on restricted sockets.
+        }
     }
 
     private static string NormalizeIp(IPAddress address)
@@ -1066,22 +1172,83 @@ public sealed class ChatNetworkService : IAsyncDisposable, IDisposable
 
     private sealed class PeerConnection : IDisposable
     {
+        private ECDiffieHellman? _ephemeralEcdh;
+        private readonly TaskCompletionSource<byte[]> _sessionKeyTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public TcpClient Client { get; }
         public PeerInfo Peer { get; }
         public bool IsInbound { get; }
+        public bool UseEncryption { get; }
         public string EndpointKey { get; }
         public SemaphoreSlim WriteLock { get; } = new(1, 1);
+        public byte[]? LocalPublicKeySpki { get; }
+        public byte[]? LocalSalt { get; }
+        public byte[]? SessionKey { get; private set; }
+        public string SessionFingerprint { get; private set; } = string.Empty;
 
-        public PeerConnection(TcpClient client, PeerInfo peer, bool isInbound)
+        public PeerConnection(TcpClient client, PeerInfo peer, bool isInbound, bool useEncryption)
         {
             Client = client;
             Peer = peer;
             IsInbound = isInbound;
+            UseEncryption = useEncryption;
             EndpointKey = peer.Endpoint;
+
+            if (useEncryption)
+            {
+                var (ecdh, spki, salt) = CryptoCompressionPipeline.CreateEphemeralSessionKeyPair();
+                _ephemeralEcdh = ecdh;
+                LocalPublicKeySpki = spki;
+                LocalSalt = salt;
+            }
+        }
+
+        public string CompleteKeyExchange(byte[] remotePublicKeySpki, byte[] remoteSalt)
+        {
+            if (_ephemeralEcdh is null || LocalPublicKeySpki is null || LocalSalt is null)
+            {
+                throw new CryptographicException("Ephemeral ECDH key material has already been consumed or was not initialized.");
+            }
+
+            var derivedKey = CryptoCompressionPipeline.DeriveSessionKey(
+                _ephemeralEcdh,
+                LocalPublicKeySpki,
+                LocalSalt,
+                remotePublicKeySpki,
+                remoteSalt,
+                out var fingerprint);
+
+            SessionKey = derivedKey;
+            SessionFingerprint = fingerprint;
+            _ephemeralEcdh.Dispose();
+            _ephemeralEcdh = null;
+            _sessionKeyTcs.TrySetResult(derivedKey);
+            return fingerprint;
+        }
+
+        public void FailHandshake(Exception ex) => _sessionKeyTcs.TrySetException(ex);
+
+        public async Task<byte[]> WaitForSessionKeyAsync(CancellationToken cancellationToken)
+        {
+            if (SessionKey is not null)
+            {
+                return SessionKey;
+            }
+
+            return await _sessionKeyTcs.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
 
         public void Dispose()
         {
+            _sessionKeyTcs.TrySetCanceled();
+            _ephemeralEcdh?.Dispose();
+            _ephemeralEcdh = null;
+            if (SessionKey is not null)
+            {
+                CryptographicOperations.ZeroMemory(SessionKey);
+                SessionKey = null;
+            }
+
             try { Client.Close(); } catch { }
             try { Client.Dispose(); } catch { }
             WriteLock.Dispose();

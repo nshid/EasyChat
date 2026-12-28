@@ -26,7 +26,7 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Image Source="/Assets/easychat.ico" Width="28" Height="28" VerticalAlignment="Top" Margin="0,2,10,0" />
+            <Image Source="/Assets/easychat-logo.png" Width="32" Height="32" VerticalAlignment="Top" Margin="0,2,10,0" RenderOptions.BitmapScalingMode="HighQuality" />
             <StackPanel Grid.Column="1">
                 <TextBlock x:Name="TitleText"
                            FontWeight="SemiBold"

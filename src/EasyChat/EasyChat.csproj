@@ -14,7 +14,7 @@
     <FileVersion>1.0.0.0</FileVersion>
     <Product>EasyChat</Product>
     <Title>EasyChat</Title>
-    <Description>Lightweight LAN chat and drag-and-drop file sharing application for Windows.</Description>
+    <Description>Lightweight, encrypted LAN and Internet chat and drag-and-drop file sharing application for Windows.</Description>
     <Authors>Nshidbaby</Authors>
     <Company>Nshidbaby</Company>
     <Copyright>Copyright (c) 2015-2026 Nshidbaby</Copyright>
@@ -29,10 +29,10 @@
 
   <ItemGroup>
     <Resource Include="Assets\easychat.ico" />
-    <Resource Include="Assets\mute.png" />
-    <Resource Include="Assets\unmute.png" />
+    <Resource Include="Assets\easychat-logo.png" />
     <Resource Include="Assets\chat_splash.png" />
     <EmbeddedResource Include="Assets\button-46.wav" />
+    <None Include="Assets\easychat-logo.svg" />
   </ItemGroup>
 
 </Project>

@@ -5,9 +5,9 @@
         xmlns:models="clr-namespace:EasyChat.Models"
         Title="EasyChat"
         Width="780"
-        Height="610"
+        Height="650"
         MinWidth="660"
-        MinHeight="520"
+        MinHeight="560"
         WindowStartupLocation="CenterScreen"
         WindowStyle="None"
         ResizeMode="CanResize"
@@ -575,7 +575,7 @@
 
                     <!-- Left Brand & Status -->
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Image Source="/Assets/easychat.ico" Width="22" Height="22" Margin="0,0,8,0" />
+                        <Image Source="/Assets/easychat-logo.png" Width="26" Height="26" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality" />
                         <TextBlock Text="EasyChat"
                                    FontSize="16"
                                    FontWeight="Bold"
@@ -587,8 +587,11 @@
                         <Border Background="#22FFFFFF" CornerRadius="10" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center">
                             <TextBlock x:Name="WorkgroupBadgeText" Text="WORKGROUP" FontSize="10.5" FontWeight="SemiBold" Foreground="#E2EEFF" />
                         </Border>
-                        <Border x:Name="EncryptionBadge" Background="#2E16A34A" CornerRadius="10" Padding="8,2" Margin="6,0,0,0" VerticalAlignment="Center">
-                            <TextBlock Text="AES-256" FontSize="10.5" FontWeight="SemiBold" Foreground="#DCFCE7" />
+                        <Border x:Name="EncryptionBadge" Background="#2E16A34A" CornerRadius="10" Padding="8,2" Margin="6,0,0,0" VerticalAlignment="Center" ToolTip="Automatic forward-secret ECDH P-256 + AES-256-GCM encryption">
+                            <TextBlock Text="E2E · AES-256" FontSize="10.5" FontWeight="SemiBold" Foreground="#DCFCE7" />
+                        </Border>
+                        <Border x:Name="InternetBadge" Visibility="Collapsed" Background="#2E0EA5E9" CornerRadius="10" Padding="8,2" Margin="6,0,0,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="InternetBadgeText" Text="LAN + Internet" FontSize="10.5" FontWeight="SemiBold" Foreground="#E0F2FE" />
                         </Border>
                     </StackPanel>
 
@@ -690,9 +693,9 @@
                                     Margin="0,0,6,0"
                                     Click="RefreshPeers_Click" />
                             <Button x:Name="DirectConnectToggleButton"
-                                    Content="Direct IP"
+                                    Content="Internet / IP"
                                     Style="{StaticResource SecondaryButtonStyle}"
-                                    ToolTip="Connect directly by IP address and port"
+                                    ToolTip="Connect via LAN IP, Internet hostname, or easychat:// invite link"
                                     Margin="0,0,6,0"
                                     Click="DirectConnectToggle_Click" />
                             <Button x:Name="ConnectDisconnectButton"
@@ -702,29 +705,53 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- Collapsible Quick Direct Connect Panel -->
+                    <!-- Collapsible Quick Direct / Internet Connect & Invite Panel -->
                     <Border x:Name="DirectConnectPanel"
                             Visibility="Collapsed"
                             Background="{DynamicResource SurfaceAltBrush}"
                             BorderBrush="{DynamicResource BorderBrush}"
                             BorderThickness="1"
                             CornerRadius="6"
-                            Padding="10,7"
+                            Padding="10,8"
                             Margin="0,8,0,0">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="85" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="0" Text="Host / IP:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <TextBox x:Name="QuickHostTextBox" Grid.Column="1" Style="{StaticResource CleanTextBoxStyle}" Margin="0,0,10,0" ToolTip="IPv4 address or hostname (e.g. 192.168.1.25 or 127.0.0.1)" />
-                            <TextBlock Grid.Column="2" Text="Port:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
-                            <TextBox x:Name="QuickPortTextBox" Grid.Column="3" Style="{StaticResource CleanTextBoxStyle}" Text="10000" Margin="0,0,10,0" />
-                            <Button Grid.Column="4" Content="Add &amp; Connect" Style="{StaticResource PrimaryButtonStyle}" Click="QuickConnect_Click" />
-                        </Grid>
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="80" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Invite / Host:" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <Grid Grid.Column="1" Margin="0,0,10,0">
+                                    <TextBox x:Name="QuickHostTextBox" Style="{StaticResource CleanTextBoxStyle}" ToolTip="Enter a LAN IP, Internet hostname/IP, or easychat:// invite link" />
+                                    <TextBlock Text="easychat://host:10000 or IP / hostname"
+                                               IsHitTestVisible="False"
+                                               VerticalAlignment="Center"
+                                               Margin="10,0,0,0"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               Visibility="{Binding Text, ElementName=QuickHostTextBox, Converter={StaticResource StringEmptyToVis}}" />
+                                </Grid>
+                                <TextBlock Grid.Column="2" Text="Port:" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                <TextBox x:Name="QuickPortTextBox" Grid.Column="3" Style="{StaticResource CleanTextBoxStyle}" Text="10000" Margin="0,0,10,0" />
+                                <Button Grid.Column="4" Content="Add &amp; Connect" Style="{StaticResource PrimaryButtonStyle}" Click="QuickConnect_Click" />
+                            </Grid>
+
+                            <DockPanel Margin="0,7,0,0">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Content="Copy LAN Invite" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" FontSize="11.5" Margin="0,0,6,0" Click="CopyLanInvite_Click" />
+                                    <Button x:Name="CopyInternetInviteButton" Content="Copy Internet Invite" Style="{StaticResource SecondaryButtonStyle}" Padding="8,3" FontSize="11.5" Click="CopyInternetInvite_Click" />
+                                </StackPanel>
+                                <TextBlock x:Name="MyInviteStatusText"
+                                           VerticalAlignment="Center"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           TextTrimming="CharacterEllipsis"
+                                           Text="Share your LAN or Internet invite link with friends to connect." />
+                            </DockPanel>
+                        </StackPanel>
                     </Border>
                 </StackPanel>
             </Border>
@@ -1139,17 +1166,23 @@
                                         <!-- Row 3: Security & Preferences -->
                                         <StackPanel Grid.Row="3" Grid.Column="0">
                                             <TextBlock Text="Security &amp; Transfer" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6" />
-                                            <CheckBox x:Name="UseEncryptionCheckBox" Content="Use Encryption (AES-256-GCM)" Margin="0,0,0,5" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                            <TextBlock Text="Shared Room Passphrase (optional)" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3" />
-                                            <PasswordBox x:Name="PassphraseBox" Style="{StaticResource CleanPasswordBoxStyle}" MinHeight="30" Margin="0,0,0,7" />
-                                            <CheckBox x:Name="UseCompressionCheckBox" Content="Use Compression (GZip)" Margin="0,0,0,5" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <CheckBox x:Name="UseEncryptionCheckBox" Content="Automatic Encryption (ECDH P-256 + AES-256-GCM)" Margin="0,0,0,4" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBlock Text="Every LAN &amp; Internet connection automatically negotiates a unique forward-secret 256-bit key."
+                                                       FontSize="11"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       TextWrapping="Wrap"
+                                                       Margin="20,0,0,8" />
+                                            <CheckBox x:Name="UseCompressionCheckBox" Content="Use Compression (GZip)" Margin="0,0,0,6" Foreground="{DynamicResource TextPrimaryBrush}" />
                                             <CheckBox x:Name="EnableRelayCheckBox" Content="Relay messages to connected peers" Foreground="{DynamicResource TextPrimaryBrush}" />
                                         </StackPanel>
 
                                         <StackPanel Grid.Row="3" Grid.Column="2">
-                                            <TextBlock Text="Notifications &amp; Appearance" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6" />
-                                            <CheckBox x:Name="AutoAcceptFilesCheckBox" Content="Auto-accept &amp; save incoming files" Margin="0,0,0,7" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                            <CheckBox x:Name="DesktopNotificationsCheckBox" Content="Desktop toast when minimized" Margin="0,0,0,7" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBlock Text="Internet &amp; Appearance" FontSize="12.5" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6" />
+                                            <CheckBox x:Name="EnableInternetCheckBox" Content="Enable Internet access (UPnP auto port-forward)" Margin="0,0,0,5" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBlock Text="Public Hostname / DDNS (optional)" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3" />
+                                            <TextBox x:Name="PublicHostTextBox" Style="{StaticResource CleanTextBoxStyle}" MinHeight="30" Margin="0,0,0,6" />
+                                            <CheckBox x:Name="AutoAcceptFilesCheckBox" Content="Auto-accept &amp; save incoming files" Margin="0,0,0,5" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <CheckBox x:Name="DesktopNotificationsCheckBox" Content="Desktop toast when minimized" Margin="0,0,0,5" Foreground="{DynamicResource TextPrimaryBrush}" />
                                             <CheckBox x:Name="DarkModeCheckBox" Content="Dark Mode" Foreground="{DynamicResource TextPrimaryBrush}" Checked="DarkModeCheckBox_Changed" Unchecked="DarkModeCheckBox_Changed" />
                                         </StackPanel>
                                     </Grid>

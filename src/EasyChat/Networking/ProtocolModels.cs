@@ -6,6 +6,7 @@ namespace EasyChat.Networking;
 
 public enum PacketType : byte
 {
+    KeyExchange = 0,
     Hello = 1,
     ChatMessage = 2,
     TypingIndicator = 3,
@@ -14,8 +15,14 @@ public enum PacketType : byte
     FileChunk = 6,
     FileComplete = 7,
     FileCancel = 8,
-    Disconnect = 9
+    Disconnect = 9,
+    Ping = 10,
+    Pong = 11
 }
+
+public sealed record KeyExchangePayload(
+    string PublicKeySpkiBase64,
+    string SaltBase64);
 
 public sealed record HelloPayload(
     Guid PeerId,
@@ -67,6 +74,9 @@ public sealed record FileCancelPayload(
 public sealed record DisconnectPayload(
     Guid PeerId,
     string DisplayName);
+
+public sealed record PingPayload(
+    long TimestampTicks);
 
 public sealed record DecodedPacket(
     PacketType Type,
@@ -167,8 +177,18 @@ public static class PacketCodec
         var payload = new byte[payloadLength];
         await stream.ReadExactlyAsync(payload, cancellationToken).ConfigureAwait(false);
 
-        var inner = CryptoCompressionPipeline.Unpack(payload, flags, key, requireEncryption);
-        return DecodeInner(inner);
+        // Allow unencrypted KeyExchange frame ONLY when no session key has been negotiated yet.
+        var allowPlainHandshake = key is null && !flags.HasFlag(FrameFlags.Encrypted);
+        var inner = CryptoCompressionPipeline.Unpack(payload, flags, key, requireEncryption && !allowPlainHandshake);
+        var decoded = DecodeInner(inner);
+
+        if (requireEncryption && allowPlainHandshake && decoded.Type != PacketType.KeyExchange)
+        {
+            throw new System.Security.Cryptography.CryptographicException(
+                $"Rejected unencrypted '{decoded.Type}' packet prior to ECDH key exchange.");
+        }
+
+        return decoded;
     }
 
     private static async Task<bool> ReadExactOrEofAsync(Stream stream, byte[] buffer, CancellationToken cancellationToken)

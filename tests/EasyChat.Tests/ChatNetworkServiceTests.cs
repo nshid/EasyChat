@@ -202,12 +202,11 @@ public sealed class ChatNetworkServiceTests : IDisposable
         Assert.Equal(10005, discovered.Port);
     }
 
-    private AppSettings CreateSettings(string name, string workgroup, string passphrase, bool encrypt, bool compress)
+    private AppSettings CreateSettings(string name, string workgroup, string _, bool encrypt, bool compress)
         => new()
         {
             DisplayName = name,
             Workgroup = workgroup,
-            EncryptionPassphrase = passphrase,
             UseEncryption = encrypt,
             UseCompression = compress,
             EnableMessageRelay = true,

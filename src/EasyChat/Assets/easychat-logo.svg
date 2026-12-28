@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E40AF" />
+      <stop offset="55%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#0EA5E9" />
+    </linearGradient>
+    <linearGradient id="highlightGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="secondaryBubble" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#BAE6FD" />
+      <stop offset="100%" stop-color="#7DD3FC" />
+    </linearGradient>
+    <filter id="softShadow" x="-15%" y="-15%" width="130%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#0F172A" flood-opacity="0.24" />
+    </filter>
+  </defs>
+
+  <!-- Rounded app badge -->
+  <rect x="28" y="28" width="456" height="456" rx="108" fill="url(#bgGrad)" />
+  <path d="M 136 28 H 376 C 435.6 28 484 76.4 484 136 V 220 C 380 262 190 250 28 195 V 136 C 28 76.4 76.4 28 136 28 Z" fill="url(#highlightGrad)" />
+
+  <!-- Secondary peer bubble (back-right) -->
+  <path d="M 248 168 H 372 C 402 168 426 192 426 222 V 298 C 426 328 402 352 372 352 H 352 L 386 394 L 310 352 H 248 C 218 352 194 328 194 298 V 222 C 194 192 218 168 248 168 Z"
+        fill="url(#secondaryBubble)" opacity="0.92" filter="url(#softShadow)" />
+
+  <!-- Primary speech bubble (front-left) -->
+  <path d="M 136 120 H 294 C 328 120 356 148 356 182 V 268 C 356 302 328 330 294 330 H 204 L 128 380 L 146 330 H 136 C 102 330 74 302 74 268 V 182 C 74 148 102 120 136 120 Z"
+        fill="#FFFFFF" filter="url(#softShadow)" />
+
+  <!-- Crisp chat & file-transfer lines inside primary bubble -->
+  <rect x="122" y="176" width="144" height="22" rx="11" fill="#2563EB" />
+  <rect x="122" y="216" width="102" height="22" rx="11" fill="#38BDF8" />
+  <circle cx="256" cy="227" r="11" fill="#22C55E" />
+  <rect x="122" y="256" width="184" height="22" rx="11" fill="#1E40AF" opacity="0.82" />
+</svg>
