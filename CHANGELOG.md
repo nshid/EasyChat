@@ -15,6 +15,7 @@ All notable changes to EasyChat are documented in this file.
 - **Clickable URLs & Chat Search**: Safe HTTP/HTTPS/WWW link detection inside chat bubbles plus an inline chat search bar.
 - **Persistent Searchable History**: Saves sent and received messages locally to `%AppData%\EasyChat\history.json` with keyword filtering, single-item delete, clear all, and `.txt` export.
 - **Modern WPF Interface**: Always-visible tabs (`Chat`, `Downloads`, `History`, `Logs`, `Settings`), editable Display Name, Light & Dark Mode themes, crisp vector Mute/Unmute toggle, typing indicators, and bottom-right desktop toast notifications when minimized.
+- **Cross-Platform Java Edition (`EasyChat.jar`)**: Added a zero-dependency Java 17+ Swing/AWT client (`src/java/EasyChat/`) with build scripts (`scripts/build-java.ps1`, `scripts/build-java.sh`) that runs on Windows, macOS, and Linux and interoperates with the `.NET 8` Windows edition over the same ECDH P-256 + AES-256-GCM protocol.
 - **Portable CLI Options**: Added `--data-dir`, `--port`, `--name`, `--tab`, and `--no-splash` flags.
 - **Automated Test Suite**: Added 32 xUnit unit and live loopback TCP/UDP integration tests.
 
