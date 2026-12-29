@@ -2,7 +2,7 @@
 
 ## Running the Portable Java Edition (`EasyChat.jar`)
 
-Download `EasyChat-v1.0.0-crossplatform.jar` (or `EasyChat.jar`) from [GitHub Releases](https://github.com/nshid/EasyChat/releases) on any **Windows, macOS, or Linux** machine with **Java 17+**:
+Download `EasyChat-v1.0.0-crossplatform.jar` from [GitHub Releases](https://github.com/nshid/EasyChat/releases) on any **Windows, macOS, or Linux** machine with **Java 17+**:
 
 ```bash
 java -jar EasyChat.jar

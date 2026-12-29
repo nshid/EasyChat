@@ -35,8 +35,8 @@ Available as both a native **Windows `.NET 8 WPF`** app (`EasyChat.exe`) and a p
 Download the latest official release from [GitHub Releases](https://github.com/nshid/EasyChat/releases):
 
 - **`EasyChat-v1.0.0-win-x64-standalone.zip`** *(Recommended for Windows)* — Single-file self-contained Windows x64 executable. Extract and run `EasyChat.exe` immediately with no extra runtime install.
-- **`EasyChat-v1.0.0-win-x64-net8.zip`** *(Windows)* — Lightweight package (~380 KB) for systems that already have the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) installed.
-- **`EasyChat-v1.0.0-crossplatform.jar`** *(Windows, macOS & Linux)* — Portable single-file runnable JAR (~130 KB) requiring only Java 17+:
+- **`EasyChat-v1.0.0-win-x64-net8.zip`** *(Windows)* — Lightweight package (~375 KB) for systems that already have the [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) installed.
+- **`EasyChat-v1.0.0-crossplatform.jar`** *(Windows, macOS & Linux)* — Portable single-file runnable JAR (~128 KB) requiring only Java 17+:
   ```bash
   java -jar EasyChat-v1.0.0-crossplatform.jar
   ```
