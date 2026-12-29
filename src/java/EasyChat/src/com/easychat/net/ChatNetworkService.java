@@ -66,8 +66,17 @@ public final class ChatNetworkService implements AutoCloseable {
             this.totalBytes = Math.max(0, totalBytes);
             this.expectedSha256 = expectedSha256 == null ? "" : expectedSha256;
             Files.createDirectories(tempDir);
-            this.tempFile = tempDir.resolve(transferId + "_" + this.fileName + ".part");
-            Files.write(this.tempFile, new byte[0]);
+            String hashPrefix = this.expectedSha256.isEmpty()
+                    ? transferId
+                    : this.expectedSha256.substring(0, Math.min(16, this.expectedSha256.length())).toLowerCase(Locale.ROOT);
+            this.tempFile = tempDir.resolve(hashPrefix + "_" + this.fileName + ".part");
+            long existing = 0;
+            if (Files.exists(this.tempFile)) {
+                long len = Files.size(this.tempFile);
+                if (len > 0 && len < this.totalBytes) existing = len;
+            }
+            this.receivedBytes = existing;
+            if (existing == 0) Files.write(this.tempFile, new byte[0]);
         }
 
         public synchronized void writeChunk(long offset, byte[] data) throws IOException {
@@ -112,7 +121,7 @@ public final class ChatNetworkService implements AutoCloseable {
     private final Path tempDir;
     private final ConcurrentHashMap<String, PeerConnection> connections = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Long> seenMessageIds = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, CompletableFuture<Boolean>> pendingOffers = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CompletableFuture<Long>> pendingOffers = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, ReceivedFile> incomingFiles = new ConcurrentHashMap<>();
     private final AtomicLong sendIndex = new AtomicLong(0);
 
@@ -277,7 +286,7 @@ public final class ChatNetworkService implements AutoCloseable {
         String sha256 = CryptoCompressionPipeline.computeFileSha256(filePath);
         String transferId = UUID.randomUUID().toString();
 
-        CompletableFuture<Boolean> offerResp = new CompletableFuture<>();
+        CompletableFuture<Long> offerResp = new CompletableFuture<>();
         pendingOffers.put(transferId, offerResp);
 
         Map<String, Object> offer = new LinkedHashMap<>();
@@ -289,16 +298,18 @@ public final class ChatNetworkService implements AutoCloseable {
         offer.put("SenderName", settings.displayName);
 
         sendPacket(conn, PacketCodec.TYPE_FILE_OFFER, offer, null);
-        boolean accepted = offerResp.get(60, TimeUnit.SECONDS);
+        long resumeOffset = offerResp.get(60, TimeUnit.SECONDS);
         pendingOffers.remove(transferId);
-        if (!accepted) return false;
+        if (resumeOffset < 0) return false;
+        resumeOffset = Math.min(resumeOffset, totalBytes);
 
-        if (totalBytes > 0) {
+        if (totalBytes > 0 && resumeOffset < totalBytes) {
             byte[] buf = new byte[CHUNK_SIZE];
-            long offset = 0;
-            try (InputStream is = Files.newInputStream(filePath)) {
+            long offset = resumeOffset;
+            try (RandomAccessFile raf = new RandomAccessFile(filePath.toFile(), "r")) {
+                raf.seek(resumeOffset);
                 int read;
-                while ((read = is.read(buf)) > 0) {
+                while ((read = raf.read(buf)) > 0) {
                     byte[] chunk = read == buf.length ? buf : Arrays.copyOf(buf, read);
                     Map<String, Object> hdr = new LinkedHashMap<>();
                     hdr.put("TransferId", transferId);
@@ -448,22 +459,26 @@ public final class ChatNetworkService implements AutoCloseable {
                 String sha = JsonUtil.str(pkt.header(), "Sha256Hash", "");
                 String sender = JsonUtil.str(pkt.header(), "SenderName", conn.displayName);
                 boolean accept = settings.autoAcceptFiles || (events == null || events.confirmIncomingFile(fname, total, sender, conn.endpointKey));
+                long resumeOffset = -1;
                 if (accept) {
                     ReceivedFile rf = new ReceivedFile(tid, fname, sender, conn.endpointKey, total, sha, tempDir);
                     incomingFiles.put(tid, rf);
+                    resumeOffset = rf.receivedBytes;
                     if (events != null) events.onFileStarted(rf);
                 }
                 Map<String, Object> resp = new LinkedHashMap<>();
                 resp.put("TransferId", tid);
                 resp.put("Accepted", accept);
                 resp.put("Reason", accept ? "" : "Declined by recipient");
+                resp.put("ResumeOffset", Math.max(0L, resumeOffset));
                 sendPacket(conn, PacketCodec.TYPE_FILE_OFFER_RESPONSE, resp, null);
             }
             case PacketCodec.TYPE_FILE_OFFER_RESPONSE -> {
                 String tid = JsonUtil.str(pkt.header(), "TransferId", "");
                 boolean accepted = JsonUtil.bool(pkt.header(), "Accepted", false);
-                CompletableFuture<Boolean> fut = pendingOffers.remove(tid);
-                if (fut != null) fut.complete(accepted);
+                long resumeOffset = JsonUtil.numLong(pkt.header(), "ResumeOffset", 0L);
+                CompletableFuture<Long> fut = pendingOffers.remove(tid);
+                if (fut != null) fut.complete(accepted ? resumeOffset : -1L);
             }
             case PacketCodec.TYPE_FILE_CHUNK -> {
                 String tid = JsonUtil.str(pkt.header(), "TransferId", "");

@@ -171,8 +171,27 @@ public sealed class ReceivedFileItem : INotifyPropertyChanged, IDisposable
         ExpectedSha256 = expectedSha256 ?? string.Empty;
 
         Directory.CreateDirectory(tempDirectory);
-        TempFilePath = Path.Combine(tempDirectory, $"{transferId:N}_{FileName}.part");
-        _tempStream = new FileStream(TempFilePath, FileMode.Create, FileAccess.ReadWrite, FileShare.Read, 64 * 1024);
+        var hashPrefix = string.IsNullOrWhiteSpace(ExpectedSha256)
+            ? transferId.ToString("N")
+            : ExpectedSha256[..Math.Min(16, ExpectedSha256.Length)].ToLowerInvariant();
+        TempFilePath = Path.Combine(tempDirectory, $"{hashPrefix}_{FileName}.part");
+
+        long existingBytes = 0;
+        if (File.Exists(TempFilePath))
+        {
+            var info = new FileInfo(TempFilePath);
+            if (info.Length > 0 && info.Length < TotalBytes)
+            {
+                existingBytes = info.Length;
+            }
+        }
+
+        _receivedBytes = existingBytes;
+        _tempStream = new FileStream(TempFilePath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.Read, 64 * 1024);
+        if (existingBytes == 0)
+        {
+            _tempStream.SetLength(0);
+        }
     }
 
     public void WriteChunk(long offset, byte[] buffer, int count)
@@ -222,12 +241,15 @@ public sealed class ReceivedFileItem : INotifyPropertyChanged, IDisposable
         TryDeleteTempFile();
     }
 
-    public void MarkFailed(string reason)
+    public void MarkFailed(string reason, bool preservePartialForResume = false)
     {
         CloseStream();
         StatusDetail = reason;
         Status = FileTransferStatus.Failed;
-        TryDeleteTempFile();
+        if (!preservePartialForResume)
+        {
+            TryDeleteTempFile();
+        }
     }
 
     public void SaveToDisk(string destinationPath)

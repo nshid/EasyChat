@@ -56,7 +56,8 @@ public sealed record FileOfferPayload(
 public sealed record FileOfferResponsePayload(
     Guid TransferId,
     bool Accepted,
-    string Reason);
+    string Reason,
+    long ResumeOffset = 0);
 
 public sealed record FileChunkHeader(
     Guid TransferId,

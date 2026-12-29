@@ -134,6 +134,61 @@ public sealed class ChatNetworkServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task FileTransfer_ResumesFromExistingPartialFileAndVerifiesSha256()
+    {
+        Directory.CreateDirectory(_tempDir);
+        var sourcePath = Path.Combine(_tempDir, "resume_sample.bin");
+        var payload = new byte[180 * 1024];
+        Random.Shared.NextBytes(payload);
+        await File.WriteAllBytesAsync(sourcePath, payload);
+
+        var sha256 = await CryptoCompressionPipeline.ComputeFileSha256Async(sourcePath);
+        var receiverTemp = Path.Combine(_tempDir, "recResumeTemp");
+        Directory.CreateDirectory(receiverTemp);
+
+        // Pre-populate the first 90 KB in the .part file as if an earlier transfer dropped mid-way.
+        var existingLen = 90 * 1024;
+        var partPath = Path.Combine(receiverTemp, $"{sha256[..16]}_resume_sample.bin.part");
+        await File.WriteAllBytesAsync(partPath, payload[..existingLen]);
+
+        var settingsA = CreateSettings("Alex", "WORKGROUP", "", encrypt: true, compress: true);
+        var settingsB = CreateSettings("Jordan", "WORKGROUP", "", encrypt: true, compress: true);
+
+        await using var sender = new ChatNetworkService(settingsA, Path.Combine(_tempDir, "sendResumeTemp"));
+        await using var receiver = new ChatNetworkService(settingsB, receiverTemp);
+        receiver.ConfirmIncomingFileAsync = _ => Task.FromResult(true);
+
+        var completedTcs = new TaskCompletionSource<ReceivedFileItem>(TaskCreationOptions.RunContinuationsAsynchronously);
+        receiver.IncomingFileCompleted += item => completedTcs.TrySetResult(item);
+
+        var firstProgressReported = -1L;
+        var progress = new Progress<FileSendProgress>(p =>
+        {
+            if (firstProgressReported < 0)
+            {
+                firstProgressReported = p.BytesSent;
+            }
+        });
+
+        sender.StartListening(0, allowEphemeralFallback: false);
+        receiver.StartListening(0, allowEphemeralFallback: false);
+
+        var target = new PeerInfo { IpAddress = "127.0.0.1", Port = receiver.BoundPort, DisplayName = "Jordan" };
+        var result = await sender.SendFileAsync(sourcePath, target, progress);
+
+        Assert.True(result.Succeeded, result.Message);
+        Assert.True(firstProgressReported >= existingLen, $"Expected resume from >= {existingLen}, got {firstProgressReported}");
+
+        var item = await completedTcs.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(item.IntegrityVerified);
+
+        var savedPath = Path.Combine(_tempDir, "resumed_final.bin");
+        item.SaveToDisk(savedPath);
+        Assert.Equal(payload, await File.ReadAllBytesAsync(savedPath));
+        item.Dispose();
+    }
+
+    [Fact]
     public async Task MessageRelay_ForwardsFromAToCThroughBWithoutDuplicates()
     {
         var settingsA = CreateSettings("Alex", "WORKGROUP", "", encrypt: true, compress: true);

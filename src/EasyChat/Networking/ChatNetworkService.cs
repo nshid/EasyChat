@@ -425,13 +425,20 @@ public sealed class ChatNetworkService : IAsyncDisposable, IDisposable
                 return new FileSendResult(false, true, false, reason);
             }
 
-            progress?.Report(new FileSendProgress(transferId, fileName, 0, totalBytes));
+            var resumeOffset = Math.Clamp(response.ResumeOffset, 0, totalBytes);
+            progress?.Report(new FileSendProgress(transferId, fileName, resumeOffset, totalBytes));
 
-            if (totalBytes > 0)
+            if (resumeOffset > 0)
+            {
+                LogMessage?.Invoke(LogLevel.Info, $"Resuming '{fileName}' from {ReceivedFileItem.FormatBytes(resumeOffset)} / {ReceivedFileItem.FormatBytes(totalBytes)}.");
+            }
+
+            if (totalBytes > 0 && resumeOffset < totalBytes)
             {
                 await using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, FileChunkSizeBytes, useAsync: true);
+                stream.Seek(resumeOffset, SeekOrigin.Begin);
                 var buffer = new byte[FileChunkSizeBytes];
-                long offset = 0;
+                long offset = resumeOffset;
 
                 while (offset < totalBytes)
                 {
@@ -903,9 +910,14 @@ public sealed class ChatNetworkService : IAsyncDisposable, IDisposable
         _incomingFiles[offer.TransferId] = (receivedItem, conn);
         IncomingFileStarted?.Invoke(receivedItem);
 
-        await SendPacketAsync(conn, PacketType.FileOfferResponse, new FileOfferResponsePayload(offer.TransferId, true, string.Empty), ReadOnlyMemory<byte>.Empty, cancellationToken)
+        var resumeOffset = receivedItem.ReceivedBytes;
+        await SendPacketAsync(conn, PacketType.FileOfferResponse, new FileOfferResponsePayload(offer.TransferId, true, string.Empty, resumeOffset), ReadOnlyMemory<byte>.Empty, cancellationToken)
             .ConfigureAwait(false);
-        LogMessage?.Invoke(LogLevel.Info, $"Receiving '{safeName}' ({ReceivedFileItem.FormatBytes(offer.TotalBytes)}) from {offer.SenderName}.");
+        LogMessage?.Invoke(
+            LogLevel.Info,
+            resumeOffset > 0
+                ? $"Resuming '{safeName}' from {ReceivedFileItem.FormatBytes(resumeOffset)} / {ReceivedFileItem.FormatBytes(offer.TotalBytes)} from {offer.SenderName}."
+                : $"Receiving '{safeName}' ({ReceivedFileItem.FormatBytes(offer.TotalBytes)}) from {offer.SenderName}.");
     }
 
     private async Task HandleIncomingFileCompleteAsync(FileCompletePayload complete, CancellationToken cancellationToken)
@@ -1057,14 +1069,14 @@ public sealed class ChatNetworkService : IAsyncDisposable, IDisposable
             }
         }
 
-        // Cancel incomplete incoming files tied to this dropped connection.
+        // Preserve incomplete incoming .part files when connection drops so re-sending can resume from the received offset.
         foreach (var kvp in _incomingFiles)
         {
             if (ReferenceEquals(kvp.Value.Connection, conn) && _incomingFiles.TryRemove(kvp.Key, out var entry))
             {
                 if (!entry.Item.IsCompleted)
                 {
-                    entry.Item.MarkFailed("Connection closed");
+                    entry.Item.MarkFailed("Connection closed (partial saved for resume)", preservePartialForResume: true);
                 }
             }
         }
