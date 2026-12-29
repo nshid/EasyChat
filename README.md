@@ -123,6 +123,7 @@ YouTube.
 
 ## Links & License
 
+- **Documentation & Wiki**: [Wiki Home](docs/wiki/Home.md) · [LAN & Internet Setup](docs/wiki/LAN-and-Internet-Setup.md) · [Security](docs/wiki/Security-and-Encryption.md) · [File Sharing & Resume](docs/wiki/File-Sharing-and-Resume.md)
 - **Official Website & Screenshots**: [https://easychatapp.weebly.com](https://easychatapp.weebly.com)
 - **Changelog**: [CHANGELOG.md](CHANGELOG.md)
 - **License**: [MIT License](LICENSE)
